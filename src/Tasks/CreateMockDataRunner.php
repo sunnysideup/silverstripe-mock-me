@@ -51,7 +51,7 @@ class CreateMockDataRunner extends BuildTask
         }
         
         // Run the mock data generator
-        $runner = new CreateMockData();
+        $runner = CreateMockData::create();
         $runner->run();
 
         return Command::SUCCESS;

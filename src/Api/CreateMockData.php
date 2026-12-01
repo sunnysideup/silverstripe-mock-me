@@ -2,6 +2,13 @@
 
 namespace Sunnysideup\MockMe\Api;
 
+use SilverStripe\Assets\Folder;
+use SilverStripe\Assets\Shortcodes\FileLink;
+use SilverStripe\Security\LoginAttempt;
+use SilverStripe\Security\PermissionRole;
+use SilverStripe\Security\PermissionRoleCode;
+use SilverStripe\Security\RememberLoginHash;
+use Exception;
 use ReflectionClass;
 use SilverStripe\Core\ClassInfo;
 use SilverStripe\Core\Config\Config;
@@ -114,17 +121,17 @@ class CreateMockData
         MemberPassword::class,
         Permission::class,
         'SilverStripe\\HybridSessions\\HybridSessionDataObject',
-        'SilverStripe\\Assets\\File',
-        'SilverStripe\\Assets\\Image',
-        'SilverStripe\\Assets\\Folder',
+        File::class,
+        Image::class,
+        Folder::class,
         'SilverStripe\\Versioned\\ChangeSet',
         'SilverStripe\\Versioned\\ChangeSetItem',
-        'SilverStripe\\Assets\\Shortcodes\\FileLink',
+        FileLink::class,
         'SilverStripe\\CMS\\Model\\SiteTreeLink',
-        'SilverStripe\\Security\\LoginAttempt',
-        'SilverStripe\\Security\\PermissionRole',
-        'SilverStripe\\Security\\PermissionRoleCode',
-        'SilverStripe\\Security\\RememberLoginHash',
+        LoginAttempt::class,
+        PermissionRole::class,
+        PermissionRoleCode::class,
+        RememberLoginHash::class,
         'SilverStripe\\MFA\\Model\\RegisteredMethod',
         'SilverStripe\\SessionManager\\Models\\LoginSession',
         'Sunnysideup\\FlushFrontEnd\\Model\\FlushRecord',
@@ -271,7 +278,7 @@ class CreateMockData
                 }
 
                 // Skip tables that start with underscore (internal)
-                if (strpos($table, '_') === 0) {
+                if (str_starts_with($table, '_')) {
                     continue;
                 }
 
@@ -288,11 +295,11 @@ class CreateMockData
 
             DB::alteration_message("Truncated {$truncatedCount} tables", 'created');
 
-        } catch (Throwable $e) {
+        } catch (Throwable $throwable) {
             // Make sure we re-enable foreign keys even if something fails
             DB::query('SET FOREIGN_KEY_CHECKS = 1');
-            DB::alteration_message("Error during truncation: {$e->getMessage()}", 'error');
-            throw $e;
+            DB::alteration_message("Error during truncation: {$throwable->getMessage()}", 'error');
+            throw $throwable;
         }
     }
 
@@ -378,7 +385,7 @@ class CreateMockData
         }
 
         // Show unfixable validation errors with solutions
-        if (!empty($this->unfixableErrors)) {
+        if ($this->unfixableErrors !== []) {
             DB::alteration_message('=== Validation Errors That Could Not Be Auto-Fixed ===', 'error');
             DB::alteration_message('Add these to your YML config to skip or set specific values:', 'notice');
             DB::alteration_message('', 'notice');
@@ -386,10 +393,8 @@ class CreateMockData
             // Group by class
             $byClass = [];
             foreach ($this->unfixableErrors as $key => $data) {
-                list($className, $fieldName) = explode('.', $key, 2);
-                if (!isset($byClass[$className])) {
-                    $byClass[$className] = [];
-                }
+                [$className, $fieldName] = explode('.', $key, 2);
+                $byClass[$className] ??= [];
                 $byClass[$className][$fieldName] = $data;
             }
 
@@ -562,13 +567,11 @@ class CreateMockData
                                 } else {
                                     // Track unfixable errors
                                     $key = "{$className}.{$fieldName}";
-                                    if (!isset($this->unfixableErrors[$key])) {
-                                        $this->unfixableErrors[$key] = [
-                                            'error' => $messageText,
-                                            'count' => 0,
-                                            'fieldType' => $dbFields[$fieldName] ?? 'unknown',
-                                        ];
-                                    }
+                                    $this->unfixableErrors[$key] ??= [
+                                        'error' => $messageText,
+                                        'count' => 0,
+                                        'fieldType' => $dbFields[$fieldName] ?? 'unknown',
+                                    ];
                                     $this->unfixableErrors[$key]['count']++;
                                 }
                             }
@@ -597,7 +600,7 @@ class CreateMockData
                         $messageText = $message['message'] ?? 'unknown error';
                         $errors[] = "{$fieldName} → {$messageText}";
                     }
-                    throw new \Exception(implode(', ', $errors));
+                    throw new Exception(implode(', ', $errors));
                 }
 
                 // write($showDebug, $forceInsert, $forceWrite, $writeComponents, $skipValidation)
@@ -624,9 +627,7 @@ class CreateMockData
                 DB::alteration_message($errorMsg, 'error');
 
                 // Track error count
-                if (!isset($this->errorCount[$className])) {
-                    $this->errorCount[$className] = 0;
-                }
+                $this->errorCount[$className] ??= 0;
                 $this->errorCount[$className]++;
             }
         }
@@ -694,7 +695,7 @@ class CreateMockData
                 }
 
                 $candidates = $this->candidateIdsFor($relatedClass);
-                if (!$candidates) {
+                if ($candidates === []) {
                     continue;
                 }
 
@@ -753,19 +754,19 @@ class CreateMockData
             return;
         }
         $candidates = $this->candidateIdsFor($relatedClass);
-        if (!$candidates) {
+        if ($candidates === []) {
             return;
         }
 
         // Remove self from candidates to prevent self-relations
         $candidates = array_diff($candidates, [$obj->ID]);
-        if (!$candidates) {
+        if ($candidates === []) {
             return;
         }
 
         try {
             $relation = $obj->$relationName();
-        } catch (Throwable $e) {
+        } catch (Throwable) {
             return;
         }
 
@@ -786,7 +787,7 @@ class CreateMockData
             }
             try {
                 $relation->add($other);
-            } catch (Throwable $e) {
+            } catch (Throwable) {
                 // silently skip — some relations have constraints we can't satisfy
             }
         }
@@ -817,8 +818,8 @@ class CreateMockData
         // Fall back to whatever's already in the DB.
         try {
             $list = DataObject::get($class)->limit(20)->column('ID');
-            return $list ? array_map('intval', (array) $list) : [];
-        } catch (Throwable $e) {
+            return $list ? array_map(intval(...), (array) $list) : [];
+        } catch (Throwable) {
             return [];
         }
     }
@@ -837,7 +838,7 @@ class CreateMockData
         // Remove self-reference
         $candidates = array_diff($candidates, [$obj->ID]);
 
-        if (empty($candidates)) {
+        if ($candidates === []) {
             return null;
         }
 
@@ -861,7 +862,7 @@ class CreateMockData
         }
 
         // Check if the same class to avoid simple circular references
-        if ($relatedClass === get_class($obj)) {
+        if ($relatedClass === $obj::class) {
             // For same-class relations, avoid pointing to objects that point back to us
             $safeCandidates = [];
             foreach ($candidates as $candidateId) {
@@ -875,7 +876,7 @@ class CreateMockData
                     } else {
                         $safeCandidates[] = $candidateId;
                     }
-                } catch (Throwable $e) {
+                } catch (Throwable) {
                     // If we can't check, skip this candidate
                     continue;
                 }
@@ -883,7 +884,7 @@ class CreateMockData
             $candidates = $safeCandidates;
         }
 
-        if (empty($candidates)) {
+        if ($candidates === []) {
             return null;
         }
 
@@ -897,17 +898,12 @@ class CreateMockData
     {
         $hierarchicalNames = ['Parent', 'ParentID', 'ParentPage', 'ParentGroup'];
 
-        if (in_array($relationName, $hierarchicalNames)) {
+        if (in_array($relationName, $hierarchicalNames, true)) {
             return true;
         }
-
         // Check if it's a self-referential Parent relationship
         // (same class, relation name contains 'parent')
-        if (stripos($relationName, 'parent') !== false) {
-            return true;
-        }
-
-        return false;
+        return stripos($relationName, 'parent') !== false;
     }
 
     // =================================================================
@@ -954,7 +950,7 @@ class CreateMockData
                 continue;
             }
             $strict = false;
-            if (substr($candidate, 0, 1) === '*') {
+            if (str_starts_with($candidate, '*')) {
                 $strict = true;
                 $candidate = substr($candidate, 1);
             }
@@ -1006,13 +1002,12 @@ class CreateMockData
 
         // 1. URL segment (the documented form)
         try {
-            $parent = DataObject::get($siteTreeClass)
-                ->filter('URLSegment', $defaultParent)
+            $parent = DataObject::get($siteTreeClass)->filter(['URLSegment' => $defaultParent])
                 ->first();
             if ($parent) {
                 return (int) $parent->ID;
             }
-        } catch (Throwable $e) {
+        } catch (Throwable) {
             // ignore and fall through
         }
 
@@ -1023,7 +1018,7 @@ class CreateMockData
                 if ($parent) {
                     return (int) $parent->ID;
                 }
-            } catch (Throwable $e) {
+            } catch (Throwable) {
                 // ignore
             }
         }
@@ -1051,11 +1046,11 @@ class CreateMockData
             try {
                 $defaultParent = DataObject::get($siteTreeClass)->byID($defaultParentId);
                 if ($defaultParent
-                    && $this->isAllowedChild(get_class($defaultParent), $childClass)
+                    && $this->isAllowedChild($defaultParent::class, $childClass)
                 ) {
                     return $defaultParentId;
                 }
-            } catch (Throwable $e) {
+            } catch (Throwable) {
                 // fall through
             }
         }
@@ -1078,7 +1073,7 @@ class CreateMockData
                 $candidates[] = (int) $id;
             }
         }
-        if (!empty($candidates)) {
+        if ($candidates !== []) {
             return $candidates[array_rand($candidates)];
         }
 
@@ -1089,11 +1084,11 @@ class CreateMockData
                 if ((int) $page->ID === $childId) {
                     continue;
                 }
-                if ($this->isAllowedChild(get_class($page), $childClass)) {
+                if ($this->isAllowedChild($page::class, $childClass)) {
                     return (int) $page->ID;
                 }
             }
-        } catch (Throwable $e) {
+        } catch (Throwable) {
             // ignore
         }
 
@@ -1178,9 +1173,9 @@ class CreateMockData
                 $shortClass = substr($className, strrpos($className, '\\') + 1);
                 $errorMsg = $e->getMessage();
                 // Simplify error message
-                if (strpos($errorMsg, 'Permission denied') !== false) {
+                if (str_contains($errorMsg, 'Permission denied')) {
                     $errorMsg = 'Permission denied - check assets folder permissions';
-                } elseif (strpos($errorMsg, 'Unable to create') !== false) {
+                } elseif (str_contains($errorMsg, 'Unable to create')) {
                     $errorMsg = 'Cannot create directory - check assets folder permissions';
                 }
                 DB::alteration_message(
@@ -1262,7 +1257,7 @@ class CreateMockData
         if (str_contains($errorLower, 'not an allowed value') ||
             (str_contains($errorLower, 'must be a string') && str_contains($fieldType, 'Enum'))) {
             if (preg_match("/Enum\s*\(\s*['\"]([^'\"]+)['\"]/", $fieldType, $m)) {
-                $values = array_map('trim', explode(',', $m[1]));
+                $values = array_map(trim(...), explode(',', $m[1]));
                 if (count($values) > 0) {
                     $obj->$fieldName = $values[0];
                     return true;
@@ -1574,14 +1569,14 @@ class CreateMockData
             case 'Enum':
                 // parse "Enum('A,B,C', 'A')" or "Enum("A,B,C", "A")" or without quotes
                 if (preg_match("/Enum\s*\(\s*['\"]([^'\"]+)['\"]/", $type, $m)) {
-                    $values = array_map('trim', explode(',', $m[1]));
+                    $values = array_map(trim(...), explode(',', $m[1]));
                     if (count($values) > 0) {
                         return $values[$i % count($values)];
                     }
                 }
                 // Try without quotes: Enum(A,B,C)
                 if (preg_match("/Enum\s*\(([^,)]+(?:,[^)]+)*)\)/", $type, $m)) {
-                    $values = array_map('trim', explode(',', $m[1]));
+                    $values = array_map(trim(...), explode(',', $m[1]));
                     if (count($values) > 0) {
                         return $values[$i % count($values)];
                     }
@@ -1653,58 +1648,48 @@ class CreateMockData
         ];
 
         // Fill in template with appropriate content
-        switch ($i % count($templates)) {
-            case 0:
-                return sprintf(
-                    $template,
-                    $title,
-                    $lorem,
-                    $items[$i % count($items)],
-                    $items[($i + 1) % count($items)],
-                    $items[($i + 2) % count($items)],
-                    $url
-                );
-
-            case 1:
-                return sprintf(
-                    $template,
-                    $lorem,
-                    $title,
-                    strtolower($title),
-                    $url,
-                    $phrases[$i % count($phrases)]
-                );
-
-            case 2:
-                return sprintf(
-                    $template,
-                    $title,
-                    $phrases[$i % count($phrases)],
-                    $phrases[($i + 1) % count($phrases)],
-                    $phrases[($i + 2) % count($phrases)],
-                    $url
-                );
-
-            case 3:
-                return sprintf(
-                    $template,
-                    $title,
-                    $lorem,
-                    $phrases[$i % count($phrases)]
-                );
-
-            case 4:
-            default:
-                return sprintf(
-                    $template,
-                    $title,
-                    $lorem,
-                    $items[$i % count($items)],
-                    $phrases[$i % count($phrases)],
-                    $items[($i + 1) % count($items)],
-                    $url
-                );
-        }
+        return match ($i % count($templates)) {
+            0 => sprintf(
+                $template,
+                $title,
+                $lorem,
+                $items[$i % count($items)],
+                $items[($i + 1) % count($items)],
+                $items[($i + 2) % count($items)],
+                $url
+            ),
+            1 => sprintf(
+                $template,
+                $lorem,
+                $title,
+                strtolower($title),
+                $url,
+                $phrases[$i % count($phrases)]
+            ),
+            2 => sprintf(
+                $template,
+                $title,
+                $phrases[$i % count($phrases)],
+                $phrases[($i + 1) % count($phrases)],
+                $phrases[($i + 2) % count($phrases)],
+                $url
+            ),
+            3 => sprintf(
+                $template,
+                $title,
+                $lorem,
+                $phrases[$i % count($phrases)]
+            ),
+            default => sprintf(
+                $template,
+                $title,
+                $lorem,
+                $items[$i % count($items)],
+                $phrases[$i % count($phrases)],
+                $items[($i + 1) % count($items)],
+                $url
+            ),
+        };
     }
 
     protected function fakePhone(int $i): string
