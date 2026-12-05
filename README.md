@@ -8,11 +8,23 @@
 [![License](https://poser.pugx.org/sunnysideup/mock-me/license)](https://packagist.org/packages/sunnysideup/mock-me)
 [![Monthly Downloads](https://poser.pugx.org/sunnysideup/mock-me/d/monthly)](https://packagist.org/packages/sunnysideup/mock-me)
 
-## Documentation
+## TL;DR
 
--   [Developer Docs](docs/en/INDEX.md)
--   [User Guide](docs/en/userguide.md)
--   [API Docs](http://docs.ssmods.com/sunnysideup/mock-me/classes.xhtml)
+Install the module, then run the task.
+
+NB. Only do this on a throw-away database!
+
+### Run
+
+```shell
+vendor/bin/sake dev/tasks/createmockdatarunner 
+# OR!
+vendor/bin/sake dev/tasks/createmockdatarunner --truncate
+```
+
+### Config Options
+
+see `_config/mock-me.yml.example`
 
 ## Requirements
 
